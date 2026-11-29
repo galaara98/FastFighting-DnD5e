@@ -775,8 +775,11 @@ const dcOf = dc => (dc === null || dc === undefined || dc === "" ? NaN : Number(
 
 /** The engine's talk, by the kind of pitch, as dnd5e's skills: Persuasion, Intimidation, Deception. */
 const TALK_SKILLS = Object.freeze({ persuade: "per", intimidate: "itm", deceive: "dec" });
-/** The helper's own actions that take a check (`<actor>.<key>`), and its skill: Hide, Stealth; Insight. */
-const OWN_CHECKS = Object.freeze({ hide: "ste", insight: "ins" });
+/**
+ * The helper's own actions that take a check (`<actor>.<key>`), and its skill: Hide, Stealth; Insight; and (2014, a
+ * contest) a Grapple or a Shove, Athletics.
+ */
+const OWN_CHECKS = Object.freeze({ hide: "ste", insight: "ins", grapple: "ath", shove: "ath", "shove-prone": "ath" });
 /**
  * Checks whose purpose alone says the skill: a theft, Sleight of Hand; first aid, Medicine; an escape, Athletics or
  * Acrobatics (its better); a Search for one hidden (the core's seek), Perception; a deal (core API 26), the 2024 Influence
@@ -850,8 +853,9 @@ function graded(rolls, dc, kind) {
  * in the chat, against `dc`: no dialog, for the GMs only when `secret`. `save`: the ability, as the spec keys saves
  * ("dex"); of several (a shove's Strength or Dexterity), its better, as the engine takes it. A Constitution save for
  * what it concentrates on (concentrationSave) is dnd5e's concentration save, with what it adds (War Caster). The
- * helper plays shoves and grapples the SRD 5.2's way in both rule sets (the target's save; 2014's contests aren't
- * played), so nothing here needs a GM's say. {degree, natural, total} (degreeOfSuccess); null where it can't be rolled
+ * helper plays shoves and grapples the SRD 5.2's way under the 2024 rules (the target's save); under the 2014 ones
+ * they're contests (the shover's check, the target's own roll against it: core API 43), so nothing here needs a GM's
+ * say. {degree, natural, total} (degreeOfSuccess); null where it can't be rolled
  * or read (the engine's own dice).
  */
 export async function rollDnd5eSave(token, { save, dc, action = null, advantage = 0, secret = false } = {}) {
@@ -1504,19 +1508,24 @@ export class Dnd5eAdapter extends SystemAdapter {
       ...this.#resource(actor, surge), outcome: { actionsNow: 1, rounds: 1, thisTurn: true, label: t("Surging") } });
     const creatureType = String(actor.system.details?.type?.value ?? "").toLowerCase();
     if ( actor.type === "character" || creatureType === "humanoid" ) {
-      // Shove and Grapple (the SRD 5.2's Unarmed Strike options; the core's maneuvers, maneuvers.js, with 5e's own
-      // outcomes): the target makes a Strength or Dexterity save, its better, against 8 + Strength + proficiency, and
-      // fails or doesn't (no degrees beyond). Only a creature at most one size larger.
+      // Shove and Grapple (the core's maneuvers, maneuvers.js, with 5e's own outcomes). The SRD 5.2's Unarmed Strike
+      // options: the target makes a Strength or Dexterity save, its better, against 8 + Strength + proficiency, and
+      // fails or doesn't (no degrees beyond). The SRD 5.1's (2014): a contest, its Athletics against the target's
+      // Athletics or Acrobatics, the target's better (rules.js opposed, core API 43: a tie changes nothing). Only a
+      // creature at most one size larger.
       const dc = 8 + (actor.system.abilities?.str?.mod ?? 0) + proficiency(level);
-      const option = () => ({ kind: "control", cost: 1, traits: [], melee: true, reach: 5, maxSize: sizeOf(actor.system.traits?.size) + 1, save: { type: ["str", "dex"], dc, basic: false } });
-      const onFail = outcome => [outcome, outcome, null, null];
+      const athletics = Number(actor.system.skills?.ath?.total ?? actor.system.skills?.ath?.mod ?? actor.system.abilities?.str?.mod) || 0;
+      const how = modernRules() ? { save: { type: ["str", "dex"], dc, basic: false } } : { check: { mod: athletics, against: "contest", label: skillName("ath") } };
+      const option = () => ({ kind: "control", cost: 1, traits: [], melee: true, reach: 5, maxSize: sizeOf(actor.system.traits?.size) + 1, ...how });
+      // (Failed, the target's save; won, the contest.)
+      const onFail = outcome => (how.save ? { onSave: [outcome, outcome, null, null] } : { onHit: [null, null, outcome, outcome] });
       // Shove: pushed 5 feet away or knocked prone, as the shover chooses. One action each (the core's shove and
       // trip), and it takes whichever is worth more there (a push by a drop, prone among its friends).
-      out.push({ id: `${actor.id}.shove`, name: t("Shove"), maneuver: "shove", ...option(), onSave: onFail({ move: { kind: "push", feet: 5 } }) });
-      out.push({ id: `${actor.id}.shove-prone`, name: t("ShoveProne"), maneuver: "trip", ...option(), onSave: onFail({ conditions: { prone: 1 }, rounds: 1, label: t("KnockedProne") }) });
+      out.push({ id: `${actor.id}.shove`, name: t("Shove"), maneuver: "shove", ...option(), ...onFail({ move: { kind: "push", feet: 5 } }) });
+      out.push({ id: `${actor.id}.shove-prone`, name: t("ShoveProne"), maneuver: "trip", ...option(), ...onFail({ conditions: { prone: 1 }, rounds: 1, label: t("KnockedProne") }) });
       // Grapple: Grappled, the engine's grab (it can't move; an action and a check against the grappler's escape DC
       // break it: holds.js). It takes a free hand.
-      out.push({ id: `${actor.id}.grapple`, name: t("Grapple"), maneuver: "grapple", ...option(), onSave: onFail({ grab: true, label: conditionName("grappled") }), hands: 1 });
+      out.push({ id: `${actor.id}.grapple`, name: t("Grapple"), maneuver: "grapple", ...option(), ...onFail({ grab: true, label: conditionName("grappled") }), hands: 1 });
     }
     this.#sneakAttack(actor, level, features, out);
     // Improved Divine Smite (2014) and Radiant Strikes (2024): a die of radiant on every melee weapon hit.

@@ -210,6 +210,20 @@ export const dnd5eRules = {
     return dealt > 0;
   },
 
+  /**
+   * A contest (the SRD 5.1's Grapple and Shove, core API 43): the target's own Athletics or Acrobatics, its better, against
+   * the one acting's Athletics. The SRD 5.1: "if the contest results in a tie, the situation remains the same": the one
+   * acting has to win it. None under the 2024 rules (a save).
+   */
+  opposed(target, against) {
+    if ( against !== "contest" || target?.spec?.rulesVersion !== "legacy" ) return null;
+    return { mod: Number(target.spec.escapeWork?.mod) || 0, ties: "defender" };
+  },
+  /** A contest's target as a DC, where the core has no opposed rolls (before API 43): 10 + its better, beaten. */
+  defenseDc(target, against) {
+    return against === "contest" ? 11 + (Number(target?.spec?.escapeWork?.mod) || 0) : null;
+  },
+
   /* Holds ----------------------------------------------------------------- */
   /** Breaking free of a grapple, webs, a net or bonds, and freeing a friend (holds.js): each try an action. */
   escapeFrom,

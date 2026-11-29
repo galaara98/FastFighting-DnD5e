@@ -157,8 +157,8 @@ const checkMod = (work, { ability, skill }) => (skill && Number.isFinite(work[sk
  * 20; 2014, Strength against 17; a friend unties them (null: the core's, no roll). Webs, plants, a net: the check their
  * words name (escapeWords); without it, as a grapple. Null when there's nothing to go on. In a turn FastFighting plays
  * the system rolls it (the core's systemRolled, as its own escapes ask: the one held its target, the hold's key its
- * label, the way's skill or ability by dnd5e's key), against the same DC: 2014's contest with a grappler stays the
- * engine's DC of 10 + its Athletics, the roll the escaper's alone.
+ * label, the way's skill or ability by dnd5e's key), against the same DC. 2014's escape from a grappler is a contest:
+ * the grappler's own Athletics roll, made now (a table roll), which the escaper has to beat.
  */
 export function breakFree(run, who, hold, { freeing = false, held = null } = {}) {
   const work = who?.spec?.escapeWork;
@@ -176,6 +176,12 @@ export function breakFree(run, who, hold, { freeing = false, held = null } = {})
   if ( !ways.length ) return null;
   const way = ways.reduce((a, b) => (b.mod - b.dc > a.mod - a.dc ? b : a));
   const rules = run.prep.rules;
+  // (2014: a grapple's escape is a contest with the grappler's Athletics, rolled now: a tie leaves it held. The
+  // grappler's roll, a table roll, shown in a live battle.)
+  const grappler = hold.key === "grabbed" && legacy(who) && hold.byId ? run.byId?.get(hold.byId) : null;
+  if ( grappler && Number.isFinite(grappler.spec?.escapeWork?.ath) ) {
+    way.dc = rollCheck(rules, run.rng, grappler.spec.escapeWork.ath, 0, { kind: "check", by: grappler, target: who, label: hold.key, stat: "ath", what: "oppose" }).total + 1;
+  }
   const { bonus = 0, advantage = 0 } = rules.modifiers?.check?.({ unit: who }) ?? {};
   const mod = way.mod + bonus;
   // (The system's roll taken as it came out, as the core's rollCheck takes `rolled`.)

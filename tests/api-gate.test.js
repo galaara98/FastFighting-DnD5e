@@ -41,8 +41,8 @@ describe("the core's API major, as this helper sees it", () => {
   });
 
   test("a newer one: it registers, and the GM is told it hasn't been tried with that core", async () => {
-    const { registered, said } = await start(43);
+    const { registered, said } = await start(44);
     expect(registered).toHaveLength(1);
-    expect(said.warn).toEqual([game.i18n.format("FFDND5E.CoreUntested", { major: 43 })]);
+    expect(said.warn).toEqual([game.i18n.format("FFDND5E.CoreUntested", { major: 44 })]);
   });
 });
